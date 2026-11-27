@@ -1,0 +1,19 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Birim testleri (fire_logic, sensor_conv, report)
+        working-directory: test
+        run: make test
+
+      - name: PC simulasyonu
+        working-directory: test
+        run: make sim

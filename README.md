@@ -1,11 +1,107 @@
 # Yangın Algılama ve Alarm Kontrol Sistemi – STM32
 
+[![tests](https://github.com/SemihALTUN/stm32-fire-alarm/actions/workflows/tests.yml/badge.svg)](https://github.com/SemihALTUN/stm32-fire-alarm/actions/workflows/tests.yml)
+[![Canlı Simülatör](https://img.shields.io/badge/Canl%C4%B1%20Sim%C3%BClat%C3%B6r-taray%C4%B1c%C4%B1da%20dene-2ea043)](https://semihaltun.github.io/stm32-fire-alarm/)
+![MCU](https://img.shields.io/badge/MCU-STM32F401RE-03234B)
+![Dil](https://img.shields.io/badge/dil-C-555)
+
 Bu proje Eleks Elektrik Elektronik "Gömülü Yazılım Mühendisi" teknik değerlendirmesi için hazırlandı.
 STM32 üzerinde analog duman ve sıcaklık sensörlerini okuyup sistemin **NORMAL / ALARM / FAULT** durumunu belirleyen C yazılımıdır.
 
 - **Hedef:** NUCLEO-F401RE (STM32F401RE, Cortex-M4, 84 MHz)
 - **Kütüphane:** STM32 HAL
 - **Donanım olmadan çalıştırma:** `SIMULATION` modu ile karta yüklenebilir. Ayrıca karar mantığı PC'de birim testleri ve simülasyonla doğrulanır.
+
+---
+
+## 🚀 Hızlı Başlangıç: Nasıl test edilir?
+
+Sistemi üç farklı şekilde deneyebilirsiniz. İlk ikisi donanım gerektirmez.
+
+### 1) Tarayıcıda canlı simülatör (kurulum yok)
+
+👉 **https://semihaltun.github.io/stm32-fire-alarm/**
+
+Sıcaklık ve duman değerlerini kaydırıcılarla değiştirin, sensör kablosunu "koparın", reset butonuna basın. LED, buzzer, art arda aşım sayacı ve UART çıktısı anlık olarak güncellenir. Simülatör, firmware'deki `fire_logic.c`, `sensor_conv.c` ve `report.c` dosyalarının JavaScript'e birebir aktarılmış hâlidir. Hazır senaryo çalıştırıldığında çıktısı C simülasyonuyla satır satır aynıdır.
+
+<details>
+<summary><b>Denenecek örnek adımlar</b></summary>
+
+| Adım | Beklenen sonuç |
+|---|---|
+| Dumanı %40'a çekip 1 sn sonra geri %5'e alın | Sayaç 1 olur, sonra sıfırlanır. **Alarm oluşmaz** (yanlış alarm önleme) |
+| Dumanı %40'ta 3 sn tutun | 3. ölçümde **ALARM**, LED yanar, buzzer çalar |
+| Duman yüksekken **Reset**'e basın | `RESET REJECTED`: sistem alarmda kalır |
+| Dumanı %5'e indirin | Alarm **kilitli kalır** |
+| **Reset**'e basın | `RESET OK -> NORMAL` |
+| Sıcaklık için **Kablo kopuk**'u seçin | **FAULT**, LED yanıp söner, buzzer kapalı |
+| Duman kablosu kopukken sıcaklığı 60 °C'ye çekin | 3 ölçüm sonra **ALARM** (alarm, arızadan önceliklidir) |
+
+</details>
+
+### 2) PC'de birim testleri ve simülasyon (gcc + make)
+
+```bash
+git clone https://github.com/SemihALTUN/stm32-fire-alarm.git
+cd stm32-fire-alarm/test
+make test     # 18 test senaryosu, 56 kontrol
+make sim      # firmware ile aynı mantık, aynı UART çıktısı
+```
+
+Testler her push'ta GitHub Actions üzerinde otomatik olarak çalışır (yukarıdaki **tests** rozeti).
+
+<details>
+<summary><b><code>make test</code> beklenen çıktısı</b></summary>
+
+```
+Fire logic unit tests
+- conversion_temperature
+- conversion_smoke
+- open_and_short_are_invalid
+- adc_timeout_is_invalid
+- two_exceed_no_alarm
+- three_consecutive_alarm
+- interrupted_sequence_resets_counter
+- temperature_alarm
+- threshold_boundary
+- alarm_latched_without_button
+- reset_rejected_while_condition_active
+- reset_accepted_after_condition_clears
+- reset_ignored_when_no_alarm
+- fault_and_recovery
+- invalid_reading_breaks_alarm_count
+- alarm_has_priority_over_fault
+- reset_goes_to_fault_if_sensor_still_broken
+- report_format
+
+56 checks, 0 failed
+```
+</details>
+
+<details>
+<summary><b><code>make sim</code> beklenen çıktısından bir bölüm</b></summary>
+
+```
+# Tek seferlik duman sıçraması (alarm OLMAMALI)
+[t=3s] TEMP=25.0C raw=931 | SMOKE=40.0% raw=1712 | STATE=NORMAL CNT=T0/S1 FAULT=-
+
+# Duman eşiği aşıldı (3/3) -> ALARM
+[t=7s] EVENT: ALARM (SMOKE)
+[t=7s] TEMP=25.0C raw=931 | SMOKE=45.0% raw=1880 | STATE=ALARM CNT=T0/S3 FAULT=-
+
+# Butona basıldı, duman devam ediyor -> reset REDDEDİLİR
+[t=8s] EVENT: RESET REJECTED - alarm condition still active
+
+# Sıcaklık sensörü kablosu koptu -> FAULT
+[t=12s] EVENT: FAULT (TEMP)
+[t=12s] TEMP=ERR raw=0 | SMOKE=5.0% raw=540 | STATE=FAULT CNT=T0/S0 FAULT=TEMP
+```
+Tam çıktı: [`docs/sim_output.txt`](docs/sim_output.txt)
+</details>
+
+### 3) NUCLEO-F401RE kartında
+
+Projeyi STM32CubeIDE ile içe aktarıp karta yükleyin ve seri terminali **115200 8N1** ayarıyla açın. `app_config.h` içinde `SIMULATION 1` iken sensör bağlamadan senaryo çalışır, karttaki mavi buton (B1) reset butonu olarak kullanılır. Ayrıntılar [6. bölümde](#6-derleme-ve-çalıştırma).
 
 ---
 

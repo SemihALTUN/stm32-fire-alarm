@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yangın Algılama Simülatörü – STM32 Fire Alarm</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #171e26; --line: #26313d; --text: #e6edf3; --muted: #8b98a5;
+    --green: #2ea043; --red: #f85149; --amber: #d29922; --blue: #388bfd;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { padding: 22px 24px 8px; max-width: 1180px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 6px 0 0; color: var(--muted); }
+  header a { color: var(--blue); }
+  main { max-width: 1180px; margin: 0 auto; padding: 14px 24px 32px; display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 600; }
+  .sensor { margin-bottom: 18px; }
+  .sensor .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .sensor .val { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sensor .thr { color: var(--muted); font-size: 12px; }
+  input[type=range] { width: 100%; margin: 8px 0 6px; accent-color: var(--blue); }
+  .seg { display: flex; gap: 4px; }
+  .seg button { flex: 1; font-size: 12px; padding: 5px 4px; }
+  button { background: #21262d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; cursor: pointer; font: inherit; }
+  button:hover { border-color: #3d4a57; }
+  button.on { background: #1f3a5f; border-color: var(--blue); }
+  button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+  button.warn { background: #3a2a0c; border-color: var(--amber); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .row > * { flex: 1; }
+  .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  @media (max-width: 620px) { .board { grid-template-columns: repeat(2, 1fr); } }
+  .tile { background: #11171d; border: 1px solid var(--line); border-radius: 8px; padding: 12px; text-align: center; }
+  .tile .lbl { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  .state { font-size: 20px; font-weight: 700; letter-spacing: .5px; }
+  .state.NORMAL { color: var(--green); } .state.ALARM { color: var(--red); } .state.FAULT { color: var(--amber); }
+  .led { width: 34px; height: 34px; border-radius: 50%; margin: 0 auto; background: #2a1d1d; border: 2px solid #3a2a2a; transition: all .1s; }
+  .led.lit { background: var(--red); border-color: #ff8a84; box-shadow: 0 0 18px 4px rgba(248,81,73,.7); }
+  .buzz { font-size: 26px; height: 34px; opacity: .25; transition: opacity .1s; }
+  .buzz.lit { opacity: 1; animation: shake .18s infinite; }
+  @keyframes shake { 0%{transform:rotate(-8deg)} 50%{transform:rotate(8deg)} 100%{transform:rotate(-8deg)} }
+  .cnt { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .dots { display: flex; justify-content: center; gap: 5px; margin-top: 6px; }
+  .dots span { width: 10px; height: 10px; border-radius: 50%; background: #2b3540; }
+  .dots span.f { background: var(--amber); }
+  .term { background: #0a0d10; border: 1px solid var(--line); border-radius: 8px; height: 330px; overflow-y: auto; padding: 10px 12px; font: 12.5px/1.5 Consolas, "SF Mono", Menlo, monospace; white-space: pre-wrap; }
+  .term .ev { color: #e3b341; } .term .ev.alarm { color: #ff7b72; } .term .ev.ok { color: #7ee787; } .term .note { color: #6e7681; }
+  .termhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .termhead span { color: var(--muted); font-size: 12px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .clock { font-variant-numeric: tabular-nums; color: var(--muted); }
+  footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 28px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🔥 Yangın Algılama ve Alarm Kontrol Sistemi – Canlı Simülatör</h1>
+  <p>STM32 firmware'indeki karar mantığının (<code>fire_logic.c</code>, <code>sensor_conv.c</code>, <code>report.c</code>) tarayıcıda çalışan birebir kopyası. Aynı eşikler, aynı tamsayı hesapları ve aynı UART çıktı biçimi kullanılır.
+  · <a href="https://github.com/SemihALTUN/stm32-fire-alarm">GitHub reposu</a></p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Sensörler</h2>
+
+    <div class="sensor">
+      <div class="top"><b>🌡️ Sıcaklık (PA1)</b><span class="val" id="tVal">25 °C</span></div>
+      <input type="range" id="tSlider" min="-40" max="125" value="25">
+      <div class="thr">Alarm eşiği: ≥ 57 °C · <span id="tMv">750 mV</span></div>
+      <div class="seg" style="margin-top:8px">
+        <button data-s="t" data-m="ok" class="on">Bağlı</button>
+        <button data-s="t" data-m="open">Kablo kopuk</button>
+        <button data-s="t" data-m="short">Kısa devre</button>
+      </div>
+    </div>
+
+    <div class="sensor">
+      <div class="top"><b>💨 Duman (PA0)</b><span class="val" id="sVal">%5</span></div>
+      <input type="range" id="sSlider" min="0" max="100" value="5">
+      <div class="thr">Alarm eşiği: ≥ %30 · <span id="sMv">435 mV</span></div>
+      <div class="seg" style="margin-top:8px">
+        <button data-s="s" data-m="ok" class="on">Bağlı</button>
+        <button data-s="s" data-m="open">Kablo kopuk</button>
+        <button data-s="s" data-m="short">Kısa devre</button>
+      </div>
+    </div>
+
+    <h2>Kontrol</h2>
+    <div class="row">
+      <button id="runBtn" class="primary">⏸ Duraklat</button>
+      <button id="speedBtn">Hız: 1×</button>
+    </div>
+    <div class="row">
+      <button id="resetBtn" class="warn">🔘 Reset butonu (B1)</button>
+    </div>
+    <div class="row">
+      <button id="scenBtn">▶ Hazır senaryoyu oynat</button>
+    </div>
+    <div class="hint">Örnek: Dumanı %40'a çekin. Sayaç 3'e ulaşınca ALARM oluşur. Dumanı düşürüp Reset'e basın. Dumanı yüksekken Reset'e basarsanız reset reddedilir.</div>
+  </section>
+
+  <section class="card">
+    <h2>Kart durumu <span class="clock" id="clock" style="float:right;text-transform:none">t = 0 s</span></h2>
+    <div class="board">
+      <div class="tile"><div class="lbl">Sistem durumu</div><div class="state NORMAL" id="state">NORMAL</div></div>
+      <div class="tile"><div class="lbl">Alarm LED (PA5)</div><div class="led" id="led"></div></div>
+      <div class="tile"><div class="lbl">Buzzer (PB0)</div><div class="buzz" id="buzz">🔔</div></div>
+      <div class="tile"><div class="lbl">Art arda aşım (T / S)</div>
+        <div class="cnt" id="cnt">0 / 0</div>
+        <div class="dots" id="dots"><span></span><span></span><span></span></div>
+      </div>
+    </div>
+
+    <div class="termhead"><h2 style="margin:0">UART çıktısı · USART2 115200 8N1</h2><button id="clearBtn">Temizle</button></div>
+    <div class="term" id="term"></div>
+  </section>
+</main>
+
+<footer>Not: Bu sayfa yalnızca karar mantığını gösterir. Gerçek firmware STM32 HAL ile ADC, TIM2, GPIO, UART ve EXTI çevre birimlerini kullanır. Ayrıntılar README'de.</footer>
+
+<script>
+/* ===== app_config.h ile aynı sabitler ===== */
+const C = {
+  VREF: 3300, MAX: 4095,
+  T_OFF: 500, T_MIN: 100, T_MAX: 1800,
+  S_ZERO: 300, S_FULL: 3000, S_MIN: 250, S_MAX: 3050,
+  T_ALARM: 570, S_ALARM: 300, N: 3
+};
+const SRC_T = 1, SRC_S = 2;
+
+/* ===== sensor_conv.c ===== */
+const rawToMv = r => Math.floor((Math.min(r, C.MAX) * C.VREF + Math.floor(C.MAX / 2)) / C.MAX);
+const mvToRaw = mv => Math.floor((Math.min(mv, C.VREF) * C.MAX + Math.floor(C.VREF / 2)) / C.VREF);
+
+function process(tRaw, sRaw) {
+  const d = { tRaw, sRaw, tMv: rawToMv(tRaw), sMv: rawToMv(sRaw) };
+  if (d.tMv < C.T_MIN || d.tMv > C.T_MAX) { d.tOk = false; d.tDc = 0; }
+  else { d.tOk = true; d.tDc = d.tMv - C.T_OFF; }
+  if (d.sMv < C.S_MIN || d.sMv > C.S_MAX) { d.sOk = false; d.sDp = 0; }
+  else {
+    d.sOk = true;
+    const mv = Math.max(C.S_ZERO, Math.min(C.S_FULL, d.sMv));
+    const span = C.S_FULL - C.S_ZERO;
+    d.sDp = Math.floor(((mv - C.S_ZERO) * 1000 + Math.floor(span / 2)) / span);
+  }
+  return d;
+}
+
+/* ===== fire_logic.c ===== */
+const L = { state: 'NORMAL', tCnt: 0, sCnt: 0, latched: false, active: false, alarmSrc: 0, faultSrc: 0 };
+const resolve = () => L.latched ? 'ALARM' : (L.faultSrc ? 'FAULT' : 'NORMAL');
+
+function update(d) {
+  let tOver = false, sOver = false;
+  L.faultSrc = 0;
+  if (!d.tOk) { L.faultSrc |= SRC_T; L.tCnt = 0; }
+  else if (d.tDc >= C.T_ALARM) { tOver = true; L.tCnt = Math.min(255, L.tCnt + 1); }
+  else L.tCnt = 0;
+  if (!d.sOk) { L.faultSrc |= SRC_S; L.sCnt = 0; }
+  else if (d.sDp >= C.S_ALARM) { sOver = true; L.sCnt = Math.min(255, L.sCnt + 1); }
+  else L.sCnt = 0;
+  L.active = tOver || sOver;
+  if (L.tCnt >= C.N) { L.latched = true; L.alarmSrc |= SRC_T; }
+  if (L.sCnt >= C.N) { L.latched = true; L.alarmSrc |= SRC_S; }
+  L.state = resolve();
+}
+
+function reset() {
+  if (!L.latched) return 'IGNORED';
+  if (L.active) return 'REJECTED';
+  L.latched = false; L.alarmSrc = 0; L.tCnt = 0; L.sCnt = 0;
+  L.state = resolve();
+  return 'DONE';
+}
+
+/* ===== report.c ===== */
+const srcStr = m => ({ 1: 'TEMP', 2: 'SMOKE', 3: 'TEMP+SMOKE' })[m & 3] || '-';
+function status(t, d) {
+  let temp = 'ERR', smoke = 'ERR';
+  if (d.tOk) { const a = Math.abs(d.tDc); temp = (d.tDc < 0 ? '-' : '') + Math.floor(a / 10) + '.' + (a % 10) + 'C'; }
+  if (d.sOk) smoke = Math.floor(d.sDp / 10) + '.' + (d.sDp % 10) + '%';
+  return `[t=${t}s] TEMP=${temp} raw=${d.tRaw} | SMOKE=${smoke} raw=${d.sRaw} | STATE=${L.state} CNT=T${L.tCnt}/S${L.sCnt} FAULT=${srcStr(L.faultSrc)}`;
+}
+const event = (t, msg, m) => `[t=${t}s] EVENT: ${msg}` + (m ? ` (${srcStr(m)})` : '');
+
+/* ===== sim_scenario.c ===== */
+const SCEN = [
+  [750,435,0,'Normal ortam'], [750,435,0,'Normal ortam'],
+  [750,1380,0,'Tek seferlik duman sıçraması (alarm OLMAMALI)'], [750,435,0,'Normale dönüş, sayaç sıfırlanır'],
+  [750,1515,0,'Duman eşiği aşıldı (1/3)'], [750,1515,0,'Duman eşiği aşıldı (2/3)'], [750,1515,0,'Duman eşiği aşıldı (3/3) -> ALARM'],
+  [750,1515,1,'Butona basıldı, duman devam ediyor -> reset REDDEDİLİR'], [750,435,0,'Duman kalktı, alarm kilitli kalır'],
+  [750,435,1,'Butona basıldı -> reset KABUL, NORMAL'], [750,435,0,'Normal ortam'],
+  [0,435,0,'Sıcaklık sensörü kablosu koptu -> FAULT'], [0,435,0,'Sıcaklık sensörü hâlâ kopuk'], [750,435,0,'Sensör geri geldi -> NORMAL'],
+  [750,3300,0,"Duman sensörü VCC'ye kısa devre -> FAULT"], [750,435,0,'Normale dönüş'],
+  [1100,435,0,'Sıcaklık 60 °C (1/3)'], [1100,435,0,'Sıcaklık 60 °C (2/3)'], [1100,0,0,'Sıcaklık 60 °C (3/3) + duman sensörü kopuk -> ALARM öncelikli'],
+  [800,435,1,'Sıcaklık düştü, butona basıldı -> reset KABUL'], [750,435,0,'Normal ortam']
+];
+
+/* ===== UI ===== */
+const $ = id => document.getElementById(id);
+const ui = { tMode: 'ok', sMode: 'ok', running: true, speed: 1, t: 0, scen: -1, last: null, timer: null };
+const term = $('term');
+
+function log(text, cls) {
+  const div = document.createElement('div');
+  if (cls) div.className = cls;
+  div.textContent = text;
+  term.appendChild(div);
+  while (term.childNodes.length > 400) term.removeChild(term.firstChild);
+  term.scrollTop = term.scrollHeight;
+}
+
+function sensorMv(which) {
+  if (which === 't') {
+    if (ui.tMode === 'open') return 0;
+    if (ui.tMode === 'short') return 3300;
+    return C.T_OFF + 10 * Number($('tSlider').value);
+  }
+  if (ui.sMode === 'open') return 0;
+  if (ui.sMode === 'short') return 3300;
+  return C.S_ZERO + 27 * Number($('sSlider').value);
+}
+
+function refreshInputs() {
+  const t = Number($('tSlider').value), s = Number($('sSlider').value);
+  $('tVal').textContent = ui.tMode === 'ok' ? `${t} °C` : (ui.tMode === 'open' ? 'kopuk' : 'kısa devre');
+  $('sVal').textContent = ui.sMode === 'ok' ? `%${s}` : (ui.sMode === 'open' ? 'kopuk' : 'kısa devre');
+  $('tMv').textContent = `${sensorMv('t')} mV`;
+  $('sMv').textContent = `${sensorMv('s')} mV`;
+}
+
+function render() {
+  const st = $('state'); st.textContent = L.state; st.className = 'state ' + L.state;
+  const ledOn = L.state === 'ALARM' || (L.state === 'FAULT' && (ui.t & 1));
+  $('led').classList.toggle('lit', !!ledOn);
+  $('buzz').classList.toggle('lit', L.state === 'ALARM');
+  $('cnt').textContent = `${L.tCnt} / ${L.sCnt}`;
+  const m = Math.min(3, Math.max(L.tCnt, L.sCnt));
+  [...$('dots').children].forEach((d, i) => d.classList.toggle('f', i < m));
+  $('clock').textContent = `t = ${ui.t} s`;
+}
+
+function doReset() {
+  const r = reset();
+  const msg = r === 'DONE' ? (L.state === 'FAULT' ? 'RESET OK -> FAULT' : 'RESET OK -> NORMAL')
+            : r === 'REJECTED' ? 'RESET REJECTED - alarm condition still active' : 'RESET IGNORED - no alarm';
+  log(event(ui.t, msg), 'ev ' + (r === 'DONE' ? 'ok' : r === 'REJECTED' ? 'alarm' : ''));
+  render();
+}
+
+function tick() {
+  let tMv, sMv, btn = false;
+  if (ui.scen >= 0) {
+    const s = SCEN[ui.scen];
+    [tMv, sMv, btn] = [s[0], s[1], !!s[2]];
+    log(`# ${s[3]}`, 'note');
+  } else { tMv = sensorMv('t'); sMv = sensorMv('s'); }
+
+  const d = process(mvToRaw(tMv), mvToRaw(sMv));
+  const prev = L.state, prevFault = L.faultSrc;
+  ui.t++;
+  update(d);
+
+  if (L.state !== prev) {
+    if (L.state === 'ALARM') log(event(ui.t, 'ALARM', L.alarmSrc), 'ev alarm');
+    else if (L.state === 'FAULT') log(event(ui.t, 'FAULT', L.faultSrc), 'ev');
+    else log(event(ui.t, 'NORMAL'), 'ev ok');
+  } else if (L.state === 'ALARM' && L.faultSrc && L.faultSrc !== prevFault) {
+    log(event(ui.t, 'FAULT DURING ALARM', L.faultSrc), 'ev');
+  }
+  log(status(ui.t, d));
+  render();
+  if (btn) doReset();
+
+  if (ui.scen >= 0) {
+    ui.scen++;
+    if (ui.scen >= SCEN.length) { ui.scen = -1; setScenUi(false); log('# Senaryo bitti. Manuel kontrole dönüldü.', 'note'); }
+  }
+}
+
+function schedule() {
+  clearInterval(ui.timer);
+  if (ui.running) ui.timer = setInterval(tick, 1000 / ui.speed);
+}
+
+function setScenUi(on) {
+  $('scenBtn').textContent = on ? '⏹ Senaryoyu durdur' : '▶ Hazır senaryoyu oynat';
+  ['tSlider', 'sSlider'].forEach(id => $(id).disabled = on);
+  document.querySelectorAll('.seg button').forEach(b => b.disabled = on);
+}
+
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+  ui[b.dataset.s + 'Mode'] = b.dataset.m;
+  document.querySelectorAll(`.seg button[data-s="${b.dataset.s}"]`).forEach(x => x.classList.toggle('on', x === b));
+  refreshInputs();
+}));
+$('tSlider').addEventListener('input', refreshInputs);
+$('sSlider').addEventListener('input', refreshInputs);
+$('resetBtn').addEventListener('click', doReset);
+$('clearBtn').addEventListener('click', () => term.innerHTML = '');
+$('runBtn').addEventListener('click', () => {
+  ui.running = !ui.running;
+  $('runBtn').textContent = ui.running ? '⏸ Duraklat' : '▶ Devam';
+  schedule();
+});
+$('speedBtn').addEventListener('click', () => {
+  ui.speed = ui.speed === 1 ? 4 : 1;
+  $('speedBtn').textContent = `Hız: ${ui.speed}×`;
+  schedule();
+});
+$('scenBtn').addEventListener('click', () => {
+  if (ui.scen >= 0) { ui.scen = -1; setScenUi(false); log('# Senaryo durduruldu.', 'note'); return; }
+  Object.assign(L, { state: 'NORMAL', tCnt: 0, sCnt: 0, latched: false, active: false, alarmSrc: 0, faultSrc: 0 });
+  ui.t = 0; term.innerHTML = '';
+  log('=== Hazır senaryo (sim_scenario.c) ===', 'note');
+  ui.scen = 0; setScenUi(true); render();
+  if (!ui.running) { ui.running = true; $('runBtn').textContent = '⏸ Duraklat'; }
+  schedule();
+});
+
+log('=== Yangin Algilama ve Alarm Kontrol Sistemi ===', 'note');
+log('Mod: TARAYICI SIMULASYONU', 'note');
+refreshInputs(); render(); schedule();
+</script>
+</body>
+</html>
