@@ -1,0 +1,8 @@
+test/test_fire_logic
+test/sim_host
+Debug/
+Release/
+*.o
+*.elf
+*.map
+.settings/
